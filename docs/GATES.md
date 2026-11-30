@@ -29,15 +29,36 @@ What iOS 27 may change, from Windfall's notes at `61922d5c876a`:
 
 ### Checklist
 
-- [ ] Record Windows version (`winver`), the Bluetooth adapter name from Device Manager, and confirm the phone is iOS 27.2.1.
-- [ ] Bluetooth is on. The PC and the phone are a few meters apart.
-- [ ] Start the watcher before opening the phone's sheet.
+Run from a clone of this branch, with the .NET 8 SDK installed. Bluetooth on. Phone on iOS 27.2.1, a few meters away. Record `winver` and the Bluetooth adapter name from Device Manager.
+
+```
+dotnet test
+dotnet run -f net8.0-windows10.0.19041.0 --project src/WinAirDrop.Beacon -- watch
+```
+
+`dotnet test` passes before the phone is involved. Leave `watch` running. Every 10 seconds it prints `stats apple_records=<n> airdrop_records=<n>`. `apple_records` may rise before the sheet is open. `airdrop_records` is the type `05` count.
+
 - [ ] On the iPhone: Share, AirDrop, **Everyone for 10 Minutes**.
-- [ ] Within 30 seconds the log shows a received record with company ID `0x004C`, type `05`, and declared length 18, plus a timestamp and RSSI. Write down the version byte.
-- [ ] Close the AirDrop sheet. Within 30 seconds those type `05` lines stop, or the version, prefix, or hash bytes change. The log says which.
-- [ ] Start the PC advertiser. The log shows it transmitting company `004C`, type `05`, length 18. A second observer (nRF Connect on the iPhone, or another BLE scanner) sees manufacturer data for company `0x004C` beginning `05 12`. Stop the advertiser. The transmission stops.
-- [ ] Resource Monitor or `Get-NetTCPConnection` shows no TCP connection owned by the tool. `Get-NetAdapter` is unchanged. The inbox Wi-Fi driver is still bound.
-- [ ] `dotnet test` for the payload parse and build passed on the machine that built the tool. Paste the version byte from the phone into the gate notes.
+- [ ] Within 30 seconds a line like this appears. RSSI, `prefix`, and `hashes` will differ. `version` may not be `03` on iOS 27.2.1; write down the byte the phone sent:
+
+```
+2026-12-01T15:04:12.018Z rx company=004C type=05 declared_length=18 rssi=-62 truncated=0 version=03 prefix=aabbccdd00000000 hashes=1122334455667788 tail=00 raw=0512aabbccdd0000000003112233445566778800
+```
+
+- [ ] Close the AirDrop sheet. Within 30 seconds the `rx` lines stop, or a later `rx` line has a different `version`, `prefix`, or `hashes`.
+- [ ] Stop `watch` with Ctrl+C. It prints `watch stop`. Then:
+
+```
+dotnet run -f net8.0-windows10.0.19041.0 --project src/WinAirDrop.Beacon -- advertise --seconds 30
+```
+
+- [ ] The PC prints `adv start company=004C type=05 declared_length=18` and `adv status=Started`. `raw` begins with `0512`. Default `version` is `03` (the iOS 26.6 measurement). `--version 01` is the older winawdl bytes.
+- [ ] On the iPhone, nRF Connect (Scanner) shows a device whose manufacturer data is Apple `0x004C` and whose data bytes equal the `raw` hex. They begin `05 12`.
+- [ ] After 30 seconds the tool prints `adv stop`. nRF Connect stops seeing that record.
+- [ ] Resource Monitor or `Get-NetTCPConnection -OwningProcess <pid>` shows no TCP connection owned by `winairdrop-beacon`. `Get-NetAdapter` is unchanged and the inbox Wi-Fi driver is still bound.
+- [ ] Paste `dotnet test` result, one `rx` line, and one `adv start` line into the gate notes, including the phone's `version` byte.
+
+`raw` is the manufacturer data after the company ID, which is what nRF Connect lists under Apple (`0x004C`).
 
 Fail the gate if the only type `05` lines are the tool's own advertisement, or if seeing the phone requires joining a Wi-Fi network.
 
