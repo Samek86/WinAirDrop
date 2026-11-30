@@ -1,0 +1,4 @@
+# Local build output. This repository has no CI.
+/build/
+/out/
+/.vs/
