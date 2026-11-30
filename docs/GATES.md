@@ -20,32 +20,69 @@ Windows Bluetooth LE only, in the .NET 8 console tool. The Wi-Fi driver is not t
 
 Apple manufacturer data (company ID `0x004C`) is a sequence of records: `type`, `length`, `value`. AirDrop is type `0x05` and the measured value length is `0x12` (18). The value has no channel, address, or other transport. It wakes AWDL.
 
-What iOS 27 may change, from Windfall's notes at `61922d5c876a`:
+What iOS 27 may change, from Windfall's notes at `61922d5c876a` and the device notes below:
 
-- The 18-byte value and version byte at offset 8 were measured on iOS 26.6. That capture has version `0x03` and a 4-byte prefix. winawdl's advertiser still sends version `0x01` and eight zero prefix bytes. Both are the same record type.
-- iOS 27.0 and 27.0.1 were used for transfer tests. Those notes do not record a new beacon layout. iOS 27.2.1, the test phone, has no beacon capture yet. Gate 1 logs the version byte and the 18 value bytes so a change is visible.
+- iOS 26.6 measured an 18-byte value, version `0x03`, and a 4-byte prefix. winawdl's advertiser still sends version `0x01` and eight zero prefix bytes. Both are the same record type.
+- iOS 27.2.1 on the test iPhone uses that same layout and version `0x03`. See the device notes.
 - On iOS 27.0 the `/Ask` preview grew to about 127–215 KB, from about 30–70 KB on iOS 26.6. That matters at Gate 4, not here.
 - A report that iOS 27 makes AirDrop much faster was not reproduced on Windfall's monitor-mode AX211. Card gates measure speed on our radios. We do not assume that number.
 
 ### Checklist
 
-- [ ] Record Windows version (`winver`), the Bluetooth adapter name from Device Manager, and confirm the phone is iOS 27.2.1.
-- [ ] Bluetooth is on. The PC and the phone are a few meters apart.
-- [ ] Start the watcher before opening the phone's sheet.
-- [ ] On the iPhone: Share, AirDrop, **Everyone for 10 Minutes**.
-- [ ] Within 30 seconds the log shows a received record with company ID `0x004C`, type `05`, and declared length 18, plus a timestamp and RSSI. Write down the version byte.
-- [ ] Close the AirDrop sheet. Within 30 seconds those type `05` lines stop, or the version, prefix, or hash bytes change. The log says which.
-- [ ] Start the PC advertiser. The log shows it transmitting company `004C`, type `05`, length 18. A second observer (nRF Connect on the iPhone, or another BLE scanner) sees manufacturer data for company `0x004C` beginning `05 12`. Stop the advertiser. The transmission stops.
-- [ ] Resource Monitor or `Get-NetTCPConnection` shows no TCP connection owned by the tool. `Get-NetAdapter` is unchanged. The inbox Wi-Fi driver is still bound.
-- [ ] `dotnet test` for the payload parse and build passed on the machine that built the tool. Paste the version byte from the phone into the gate notes.
+Run from a clone of this branch, with the .NET 8 SDK installed. Bluetooth on. Phone on iOS 27.2.1, a few meters away. Record `winver` and the Bluetooth adapter name from Device Manager.
 
-Fail the gate if the only type `05` lines are the tool's own advertisement, or if seeing the phone requires joining a Wi-Fi network.
+```
+dotnet test
+dotnet run -f net8.0-windows10.0.19041.0 --project src/WinAirDrop.Beacon -- watch
+```
 
-## Gate 2 — AWDL on Intel AX201
+`dotnet test` passes before the phone is involved. Leave `watch` running. Every 10 seconds it prints `stats apple_records=<n> airdrop_records=<n>`. Other Apple records can arrive while `airdrop_records` stays 0. Type `05` is the AirDrop count.
 
-First card gate. PCI IDs `8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0`. If the test PC is a later row in the README matrix, run that card's gate with this same checklist first, and keep AX201 as its own gate. On demand: take the card, bring up `awdl0`, see the phone as an AWDL peer, give the card back.
+Control Center **Everyone for 10 Minutes** does not emit type `05`. The beacon starts when the share sheet's AirDrop picker (the target grid) is on screen, and it stops when that picker is dismissed.
 
-The radio process is GPL-2.0-only. `awdld` is a separate GPL-3.0-or-later process. They talk over the MIT pipe header.
+- [ ] Set AirDrop to Everyone for 10 Minutes in Control Center. With the share sheet closed, confirm type `05` stays at 0.
+- [ ] Open the share sheet and leave the AirDrop picker on screen.
+- [ ] Within 30 seconds a line like this appears. RSSI, `prefix`, and `hashes` will differ. Write down `version`:
+
+```
+2026-12-01T15:04:12.018Z rx company=004C type=05 declared_length=18 rssi=-62 truncated=0 version=03 prefix=aabbccdd00000000 hashes=1122334455667788 tail=00 raw=0512aabbccdd0000000003112233445566778800
+```
+
+- [ ] Dismiss the share sheet. Within 30 seconds the `rx` lines stop, or a later `rx` line has a different `version`, `prefix`, or `hashes`.
+- [ ] Stop `watch` with Ctrl+C. It prints `watch stop`. Then:
+
+```
+dotnet run -f net8.0-windows10.0.19041.0 --project src/WinAirDrop.Beacon -- advertise --seconds 30
+```
+
+- [ ] The PC prints `adv start company=004C type=05 declared_length=18` and `adv status=Started`. `raw` begins with `0512`. Default `version` is `03` (the iOS 26.6 measurement). `--version 01` is the older winawdl bytes.
+- [ ] On the iPhone, nRF Connect (Scanner) shows a device whose manufacturer data is Apple `0x004C` and whose data bytes equal the `raw` hex. They begin `05 12`.
+- [ ] After 30 seconds the tool prints `adv stop`. nRF Connect stops seeing that record.
+- [ ] Resource Monitor or `Get-NetTCPConnection -OwningProcess <pid>` shows no TCP connection owned by `winairdrop-beacon`. `Get-NetAdapter` is unchanged and the inbox Wi-Fi driver is still bound.
+- [ ] Paste `dotnet test` result, one `rx` line, and one `adv start` line into the gate notes, including the phone's `version` byte.
+
+`raw` is the manufacturer data after the company ID, which is what nRF Connect lists under Apple (`0x004C`).
+
+Fail the gate if the only type `05` lines are the tool's own advertisement, or if seeing the phone requires joining a Wi-Fi network. Control Center alone producing zero type `05` records is the expected negative check, not a failure.
+
+### Device notes (2026-12-01, ~02:40 JST)
+
+DESKTOP-CCHBDMT, Windows 10 19045, Bluetooth Qualcomm Atheros QCA9377, .NET SDK 8.0.427. iPhone 14 Pro, iOS 27.2.1. Not a pass: nRF Connect has not seen the PC advertisement.
+
+- `dotnet test`: 10 passed.
+- `advertise --seconds 10`: `adv start company=004C type=05 declared_length=18 version=03 prefix=0000000000000000 hashes=3efb3abf7d006d37 tail=00 raw=05120000000000000000033efb3abf7d006d3700`, then `adv status=Started error=Success`, then `adv stop`.
+- Control Center Everyone for 10 Minutes, picker closed: 0 type `05`, 66 other Apple records in about 90 seconds.
+- Picker open: first `rx` at 17:41:25Z, `rx company=004C type=05 declared_length=18 rssi=-40 truncated=0 version=03 prefix=4039489600000000 hashes=b4b7011bd36fccdb tail=00 raw=0512403948960000000003b4b7011bd36fccdb00`. 127 records, all that shape. iOS 27.2.1 is version `03`, same layout as iOS 26.6.
+- Picker closed: last `rx` 17:42:26Z. `airdrop_records` stayed 127 for 40 seconds after that.
+- The iPhone showed no share targets. Expected until an AWDL gate.
+
+## Gate 2 — AWDL on the test PC's card
+
+Not started. The Wi-Fi adapter in DESKTOP-CCHBDMT is unknown. Do not write radio code until Jun reports the adapter name and PCI ID (`VEN_` / `DEV_` from Device Manager).
+
+Proposed scope once that ID is known: on-demand AWDL for that card only, against the same iPhone 14 Pro on iOS 27.2.1, with the share-sheet AirDrop picker open. If the ID is a row in the README matrix, that row is the first card gate. AX201 (`8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0`) stays a later gate when the PC is a different row. If the ID is not in the matrix, stop.
+
+The radio process is GPL-2.0-only. `awdld` is a separate GPL-3.0-or-later process. They talk over the MIT pipe header. Pass is an AWDL peer on `awdl0` and the inbox driver restored. No file transfer, and the phone is not expected to list the PC.
 
 ### Checklist
 
@@ -54,7 +91,7 @@ The radio process is GPL-2.0-only. `awdld` is a separate GPL-3.0-or-later proces
 - [ ] If this card is the PC's only path to the network, plug in Ethernet or accept that the network is down until restore. Write down which.
 - [ ] Start the proxy and the radio. Firmware loads. The log shows a listener on channel 6, 44, or 149.
 - [ ] `awdld` creates `awdl0` with a link-local IPv6 address. `Get-NetIPAddress -InterfaceAlias awdl0` shows it.
-- [ ] Open the iPhone AirDrop sheet, Everyone for 10 Minutes. The log shows an AWDL peer while the sheet is open, and drops it after the sheet has been closed for about a minute.
+- [ ] Set AirDrop to Everyone for 10 Minutes, then open the share sheet and leave the AirDrop picker on screen. Control Center alone does not send the beacon. The log shows an AWDL peer while the picker is open, and drops it after the picker has been closed for about a minute.
 - [ ] Exit the program. The inbox driver is bound to the card again. `Get-NetAdapter` matches the "before" notes, aside from a new DHCP lease if the link bounced. Wi-Fi reconnects, or the documented restore command brings it back. Run this stop/start twice.
 - [ ] If the card does not come back, stop and fix restore before any later gate. Do not leave the machine on the proxy driver.
 

@@ -105,7 +105,16 @@ git clone https://github.com/Samek86/WinAirDrop.git
 cd WinAirDrop
 ```
 
-Review `README.md`, `docs/UPSTREAM.md`, and `docs/GATES.md`. The pass condition for this gate is that review, not a device run.
+Review `README.md`, `docs/UPSTREAM.md`, and `docs/GATES.md`. The pass condition for Gate 0 is that review, not a device run.
+
+Gate 1 builds and tests locally. There is no GitHub Actions run.
+
+```
+dotnet test
+dotnet run -f net8.0 --project src/WinAirDrop.Beacon -- show
+```
+
+`watch` and `advertise` need Windows and a Bluetooth radio. The device checklist is in [docs/GATES.md](docs/GATES.md).
 
 Later gates build and test on the Windows PC. There is no GitHub Actions workflow, no hosted runner, and no updater that calls out to the network. Each gate's pass criterion is a checklist in [docs/GATES.md](docs/GATES.md) that Jun runs with the PC and an iPhone.
 
@@ -171,10 +180,13 @@ WinAirDrop is not affiliated with or endorsed by Apple, Intel, MediaTek, Realtek
 ## Layout
 
 ```
-LICENSE              GPL-2.0, verbatim
-README.md            this file
-docs/UPSTREAM.md     what we plan to take, what we drop, and why
-docs/GATES.md        ordered gates and the device checklists
+LICENSE                         GPL-2.0, verbatim
+README.md                       this file
+docs/UPSTREAM.md                what we plan to take, what we drop, and why
+docs/GATES.md                   ordered gates and the device checklists
+src/WinAirDrop.Ble/             AirDrop BLE record, parse and build
+src/WinAirDrop.Beacon/          .NET 8 console tool (watch, advertise, show)
+tests/WinAirDrop.Ble.Tests/     dotnet test
 ```
 
-No source tree in this gate. Gate 1 is a .NET 8 console tool for BLE only. The radio, the UMDF proxy, and the service UI come with the gates that need them.
+The radio, the UMDF proxy, and the service UI come with the gates that need them.
