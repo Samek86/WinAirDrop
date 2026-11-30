@@ -6,10 +6,11 @@ Pins were read on 30 November 2026. nekodrop's pin is `0e1dbd809b76`.
 
 ## Rules for the first import
 
-1. The WinAirDrop tree we ship is GPL-2.0-only. A file marked `GPL-2.0-only` may be copied in. A file marked MIT may be copied in if its MIT notice stays. A file marked GPL-3.0-or-later may be built only as a separate executable (`awdld`), never linked into the radio or into the MIT engine.
-2. OpenDrop (GPL-3.0-or-later) is a reference for the HTTPS and mDNS behavior. We do not copy it. The engine we plan to start from is winawdl `airdrop/`, which is MIT and carries omdrop's MIT notice.
-3. Do not relicense a file because a neighboring `LICENSE` text disagrees with its SPDX header. The header on the source file wins. Where they disagree, this document says so.
-4. Drop every path that implements a protocol other than AirDrop, and every path that phones home.
+1. The WinAirDrop tree we ship is GPL-2.0-only. A file marked `GPL-2.0-only` may be copied in. A file marked MIT may be copied in if its MIT notice stays. A file marked GPL-3.0-or-later may be built only as a separate executable (`awdld`), never linked into the radio or into the C# program.
+2. OpenDrop (GPL-3.0-or-later) is a reference for the HTTPS and mDNS behavior. We do not copy it. The engine we port is winawdl `airdrop/` (MIT, omdrop's notice kept in the C# sources that come from it). The port is C# on .NET 8. We do not vendor the Python files and we do not ship a Python runtime.
+3. The C# assembly does not link GPL-2.0 radio objects or the GPL-3.0 `awdld`. The native boundary is the MIT header `radio_link.h`, spoken over a pipe.
+4. Do not relicense a file because a neighboring `LICENSE` text disagrees with its SPDX header. The header on the source file wins. Where they disagree, this document says so.
+5. Drop every path that implements a protocol other than AirDrop, and every path that phones home.
 
 ## nekodrop
 
@@ -21,17 +22,16 @@ nekodrop is one Windows app for five sharing protocols plus a relay. Only the Ai
 
 | Module | Files | License | Gate | Why |
 |---|---|---|---|---|
-| UMDF register proxy | `driver/regproxy/regproxy.c`, `regproxy_ioctl.h`, `winawdl_regproxy.inf`, `build.ps1` | MIT (winawdl). nekodrop extended the PCI ID list to Intel, RTL8852CE, and MediaTek | 2 | Binds the Wi-Fi function and maps its BAR. No firmware logic lives here |
-| Radio wire header | `iwxradio/src/radio_link.h` (same header under `mtradio/src/`) | MIT | 2 | Pipe protocol between `awdld` and the radio. MIT so the GPL-3.0 daemon and the GPL-2.0 radio may both include it |
-| Intel AWDL radio | `iwxradio/src/iwx.cpp`, `iwx.h`, `fw.cpp`, `fw.h`, `dma.cpp`, `dma.h`, `dma_runs.h`, `proxy.cpp`, `proxy.h`, `plat_win.cpp`, `plat.h`, `radio_main.cpp`, `radio_backend.h`, `pipe_server.h`, `radio_shm.h`, `awdl_fcs.h`, `awdl_policy.h`, `awdl_schedule.h`, `iwx_rx_ba.h`, `rx_reorder.cpp`, `rx_reorder.h`, `cards.h`, `compat.h`, `kdev.cpp`, `kdev.h`, `iwxreg.h`, `iwx_channel.h`, `iwx_mld.h`, `crypto.cpp`, `crypto.h`, plus the offline tests that do not need a card | SPDX `GPL-2.0-only` on the C++ sources | 2, and only if Jun's card is Intel | User-mode port of itlwm `hal_iwx` / ForbiddenItlwm. Boots firmware, holds one listener MAC, injects and receives frames. Polls the RX ring instead of taking interrupts. `dma_runs.h` is the DMA page helper that boot path uses |
+| UMDF register proxy | `driver/regproxy/regproxy.c`, `regproxy_ioctl.h`, `winawdl_regproxy.inf`, `build.ps1` | MIT (winawdl). nekodrop extended the PCI ID list to Intel, RTL8852CE, and MediaTek | 2, then 7–13 | Binds the Wi-Fi function and maps its BAR. No firmware logic lives here |
+| Radio wire header | `iwxradio/src/radio_link.h` (same header under `mtradio/src/`) | MIT | 2 | Native boundary. The C# service and `awdld` speak this pipe. MIT so the GPL-3.0 daemon and the GPL-2.0 radio may both include it. The C# assembly does not link either one |
+| Intel AWDL radio | `iwxradio/src/iwx.cpp`, `iwx.h`, `fw.cpp`, `fw.h`, `dma.cpp`, `dma.h`, `dma_runs.h`, `proxy.cpp`, `proxy.h`, `plat_win.cpp`, `plat.h`, `radio_main.cpp`, `radio_backend.h`, `pipe_server.h`, `radio_shm.h`, `awdl_fcs.h`, `awdl_policy.h`, `awdl_schedule.h`, `iwx_rx_ba.h`, `rx_reorder.cpp`, `rx_reorder.h`, `cards.h`, `compat.h`, `kdev.cpp`, `kdev.h`, `iwxreg.h`, `iwx_channel.h`, `iwx_mld.h`, `crypto.cpp`, `crypto.h`, plus the offline tests that do not need a card | SPDX `GPL-2.0-only` on the C++ sources | 2 (AX201), reused by 7–9 | User-mode port of itlwm `hal_iwx` / ForbiddenItlwm. One backend, one gate per PCI family because firmware and device IDs differ. `dma_runs.h` is the DMA page helper the boot path uses |
 | Intel register layout | `iwxradio/third_party/iwx/if_iwxreg.h` | Dual BSD/GPLv2 body (Intel iwlwifi / OpenBSD `if_iwxreg.h`). Outer wrapper from the itlwm author is GPL-2.0-or-later. Keep both notices | 2 | Firmware register layout. The dual-licensed body may be used under the BSD terms; the rest of `iwxradio` may not |
-| MediaTek MT7902 / MT7925 radio | `mtradio/src/mt7902.cpp`, `mt7902.h`, `mt7902_radio.cpp`, `mt7925_radio.cpp`, `mt7925_nic_reply.h`, `dma.cpp`, `dma.h`, `proxy.cpp`, `proxy.h`, `radio_mt_main.cpp`, `probe_main.cpp`, `awdl_policy.h`, `radio_link.h`, `mt_regs.h`, and the offline tests `tests/test_awdl_policy.cpp`, `tests/test_mt7925_nic_reply.cpp` | SPDX `GPL-2.0-only` | 2, and only if Jun's card is one of these | User-mode port of Linux mt76 (`mt7921`, `mt7925`, commit cited in nekodrop as `41d5d1d`). Sniffer RX, cut-through TX, firmware boot |
-| MediaTek MT7922 / MT7921 radio | `mtkradio/src/*` except `third_party` | SPDX `GPL-2.0-only` on `mtk_dev.cpp` | After the first card works | Second MediaTek backend. Not the first port |
-| Connac3 headers | `mtkradio/third_party/connac3/` | Clear BSD, file `LICENSE` (Felix Fietkau, MediaTek) | With MT7925 | Keep that license on those files only |
-| Realtek build notes | `scripts/build-radio-rtl.ps1`, `scripts/patch-radio-rtl.py` | GPL-2.0-only, as part of nekodrop | 2, RTL8852CE only | The driver source is not in nekodrop. These scripts say how nekodrop builds winawdl `radio/` + devourer. Read them; do not treat a built `nekodrop-radio-rtl.exe` as source |
-| Card take / give-back | `app/service/Card.cs`, `CardBindings.cs`, `CardCatalog.cs`, `RadioBackends.cs`, `Supervisor.cs` | SPDX `GPL-2.0-only` | 2 | Which PCI ID maps to which backend, and how the inbox driver is displaced and restored. Copy the catalog data and the restore sequence. Leave the Wi-Fi manager behind |
-| Engine host | `app/client/Engine.cs` | SPDX `GPL-2.0-only` | 4 | How the Python engine is started and stopped. Prefer a smaller host that does the same job. Do not import the WPF client to get this one file |
-| BLE advertiser | `installer/airdrop-beacon.ps1` | MIT, nekodrop's copy of winawdl's script | 1 | Windows Bluetooth LE advertisement, Apple company ID `0x004C`, type 5, 18-byte payload. Comment in the script matches Windfall's iOS 26 capture: the payload does not carry a channel |
+| MediaTek MT7902 / MT7925 radio | `mtradio/src/mt7902.cpp`, `mt7902.h`, `mt7902_radio.cpp`, `mt7925_radio.cpp`, `mt7925_nic_reply.h`, `dma.cpp`, `dma.h`, `proxy.cpp`, `proxy.h`, `radio_mt_main.cpp`, `probe_main.cpp`, `awdl_policy.h`, `radio_link.h`, `mt_regs.h`, and the offline tests `tests/test_awdl_policy.cpp`, `tests/test_mt7925_nic_reply.cpp` | SPDX `GPL-2.0-only` | 11 (MT7902), 12 (MT7925) | User-mode port of Linux mt76 (`mt7921`, `mt7925`, commit cited in nekodrop as `41d5d1d`). Sniffer RX, cut-through TX, firmware boot |
+| MediaTek MT7922 / MT7921 radio | `mtkradio/src/*` except `third_party` | SPDX `GPL-2.0-only` on `mtk_dev.cpp` | 13 for MT7922. MT7921 waits for its own gate | Second MediaTek backend |
+| Connac3 headers | `mtkradio/third_party/connac3/` | Clear BSD, file `LICENSE` (Felix Fietkau, MediaTek) | 12 | Keep that license on those files only |
+| Realtek build notes | `scripts/build-radio-rtl.ps1`, `scripts/patch-radio-rtl.py` | GPL-2.0-only, as part of nekodrop | 10 | The driver source is not in nekodrop. These scripts say how nekodrop builds winawdl `radio/` + devourer. Read them; do not treat a built `nekodrop-radio-rtl.exe` as source |
+| Card take / give-back | `app/service/Card.cs`, `CardBindings.cs`, `CardCatalog.cs`, `RadioBackends.cs`, `Supervisor.cs` | SPDX `GPL-2.0-only` | 2, then each card gate | Which PCI ID maps to which backend, and how the inbox driver is displaced and restored. Copy the catalog data and the restore sequence. Leave the Wi-Fi manager behind. The service around it is new C# |
+| BLE record layout | `installer/airdrop-beacon.ps1` | MIT, nekodrop's copy of winawdl's script | 1, as a reference | Apple company ID `0x004C`, type `0x05`, value length `0x12`. Gate 1 reimplements that record in C#. We do not ship the PowerShell script |
 
 `mtradio/LICENSE.mt76` is a BSD-3-Clause text. The `.cpp` and `.h` files next to it are `GPL-2.0-only`. Do not import the module under the BSD file.
 
@@ -56,6 +56,7 @@ TAP-Windows6 (GPL-2.0) is what nekodrop uses for that bridge. We do not need it 
 | Quick Share | `app/client/QuickShareEngine.cs`, `installer/quickshare-bridge.py`, `scripts/patch-quickshare.py`, `scripts/stage-quickshare.ps1`, `scripts/quickshare-wheels.txt` | Different protocol. The worker is MIT upstream (`quickshare-cli-py`) and still out of scope |
 | Huawei Share | `installer/huaweishare/`, `scripts/stage-huawei.ps1`, `scripts/huaweishare-wheels.txt` | anDrop, GPL-3.0-only, different protocol. Also cannot be linked with GPL-2.0-only code |
 | Relay | `app/client/Relay.cs`, `SendRules.cs` | Cross-protocol bridge. Out of scope |
+| Python engine host | `app/client/Engine.cs` | Starts the Python AirDrop engine. The engine is a C# port. Do not copy this host |
 | Updater | `app/client/Updater.cs` | Calls `https://api.github.com/repos/zheznanohana/nekodrop/releases`. Phone-home. Do not copy |
 | Product UI | `app/client/*.xaml`, `Radar.cs`, `TrayMenu.*`, `History.*`, `SettingsWindow.*`, `WifiWindow.*`, `Locales/`, `app/assets/`, `app/shellext/` | Five-protocol shell, Explorer menu, Wi-Fi window. We write the smallest UI that can accept or send a file, after the transfer works |
 | Apple ID | `app/client/AppleId.cs`, `AppleIdWindow.*`, `installer/nekodrop_identity.py`, `scripts/patch-appleid.py` | Contacts Only. The implementation comes from WirDrop (MIT). Not before Everyone-mode send and receive pass |
@@ -76,8 +77,8 @@ Repository: https://github.com/raph559/winawdl (`0db7031589dc`). One Realtek RTL
 | `radio/radio_link.h` | MIT | The pipe header |
 | `awdl/` | GPL-3.0-or-later, builds on OWL | The `awdld` process. Build as its own executable. Do not link it to `radio/` |
 | `upstream/owl` | GPL-3.0-or-later submodule | Unmodified OWL. Stays inside the `awdl` build |
-| `airdrop/` (`mdns.py`, `receiver.py`, `sender.py`, `transfer.py`, `cpio.py`, `identity.py`, `engine.py`, `netif.py`, `redact.py`, `tests/`) | MIT, adapted from omdrop | The AirDrop engine for Gates 3–5. Keep `airdrop/LICENSE` |
-| BLE script that nekodrop vendors as `installer/airdrop-beacon.ps1` | MIT | Gate 1 advertiser |
+| `airdrop/` (`mdns.py`, `receiver.py`, `sender.py`, `transfer.py`, `cpio.py`, `identity.py`, `engine.py`, `netif.py`, `redact.py`, `tests/`) | MIT, adapted from omdrop | Behavior reference for the C# port used in Gates 3–5. Keep omdrop's MIT notice on the ported files. Do not ship the Python |
+| BLE script that nekodrop vendors as `installer/airdrop-beacon.ps1` | MIT | Format reference for the C# Gate 1 tool. The script's value is eight zero bytes, version `0x01`, eight hash bytes, and a trailing zero. iOS 26.6 measured version `0x03` and a 4-byte prefix. See [docs/GATES.md](GATES.md) |
 | `app/`, `installer/` product shell | MIT | Do not import the GUI. winawdl's own notes say a receiver left running can accept files from any nearby device set to Everyone. Our Gate 4 requires a prompt |
 
 ## OWL
@@ -121,11 +122,11 @@ WirDrop drives an ipTIME BE6500UA or a TP-Link Archer T3U Nano from user mode ov
 
 ## Reference only
 
-These projects explain constraints. We do not vendor them in the first six gates. MIT would allow a copy of Windfall, owly, and AirDrop-Windows; we still start from one engine (winawdl `airdrop/`) so we do not maintain two.
+These projects explain constraints. We do not vendor them. The C# engine has one ancestor, winawdl `airdrop/`.
 
 | Project | Commit | License | What it contributes |
 |---|---|---|---|
-| UvejsGj/Windfall | `61922d5c876a` | MIT | Discover → Ask → Upload, checked against OpenDrop. On iOS 26 the BLE beacon is 18 bytes and wakes AWDL; it does not name a channel or an alternate transport. Windows NDIS cannot drive the AWDL schedule. Receive from a real iPhone works on Linux with OWL, slowly, on an AX211 that cannot ACK (active monitor mode missing). Sender-to-iPhone was untested there |
+| UvejsGj/Windfall | `61922d5c876a` | MIT | Discover → Ask → Upload, checked against OpenDrop. iOS 26.6 AirDrop beacon: type `0x05`, value length 18, version byte `0x03`, 4-byte prefix, no channel field. iOS 27.0 / 27.0.1 transfer notes do not record a new beacon layout; `/Ask` previews grew to about 127–215 KB. Windows NDIS cannot drive the AWDL schedule. Receive from a real iPhone works on Linux with OWL, slowly, on an AX211 that cannot ACK. Sender-to-iPhone was untested there |
 | businessbaum/AirDrop-Windows | `ac53b2d09bfc` | MIT | A normal Windows Wi-Fi driver cannot do monitor mode or injection. A correct mDNS announcement on the AP network is visible to Apple's LAN tools and is still not used by the iPhone for the file transfer |
 | t4t5/owly | `c237b2e2cee6` | MIT | Linux userspace AirDrop on `iwlwifi` and `mt76`. Useful as a list of which chips can hear and ACK AWDL frames under Linux. Not a Windows driver |
 | seregonwar/AirWin | `82131c75b5a3` | GPL-2.0-only | Claims AirDrop and AirPlay over LAN mDNS. No AWDL radio. AirPlay is out of scope. Not copied |

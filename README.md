@@ -26,16 +26,16 @@ iPhone / iPad
   HTTPS on awdl0
         |
         v
-user session
+user session, C# on .NET 8
   BLE advertise + scan     Windows.Devices.Bluetooth.Advertisement
-  AirDrop engine           mDNS and HTTPS (MIT; winawdl airdrop/, from omdrop)
+  AirDrop engine           mDNS and HTTPS, a C# port of the MIT engine
         |  pipe
         v
 awdld.exe                  separate process, GPL-3.0-or-later (OWL via winawdl)
   Wintun interface awdl0   prebuilt DLL, Wintun's own license
-        |  pipe / shared memory  (radio_link.h is MIT so both sides may include it)
+        |  pipe / shared memory  (radio_link.h is MIT; this is the native boundary)
         v
-radio.exe                  GPL-2.0-only user-mode radio
+radio process              GPL-2.0 C/C++, not linked into the C# assembly
   Intel iwx | MediaTek mt76 port | Realtek devourer
         |  IOCTL
         v
@@ -59,29 +59,40 @@ The radio code we plan to reuse is GPL-2.0-only. OWL is GPL-3.0-or-later. Those 
 
 This split is the same one those projects publish. It is not a ruling that a pipe always makes two programs "mere aggregation." If a later review treats the pair as one work, we stop copying and either rewrite the AWDL side or change the license plan. We will not link OWL into the radio executable in the meantime.
 
+## Language
+
+Confirmed 2026-12-01. C# on .NET 8 owns BLE, mDNS, the HTTPS receiver and sender, the transfer, the Windows service, and the UI.
+
+winawdl `airdrop/` is MIT Python and is the behavior reference for that engine. We port it to C#. The product does not ship Python and does not require a Python install.
+
+The radio stays C and C++ under GPL-2.0-only, in its own process. The C# service does not link those objects. The boundary is the MIT pipe header `radio_link.h`: frames, channel, and link status. `awdld` stays a separate GPL-3.0-or-later process.
+
 ## Target Wi-Fi cards
 
-Status below is what upstream has reported on hardware, as of the commits in [docs/UPSTREAM.md](docs/UPSTREAM.md). WinAirDrop has not re-measured any of it. Gate 2 picks the one card in Jun's PC that appears in this table.
+The goal is every built-in Intel, MediaTek, and Realtek card that already has a user-mode AWDL backend upstream. Each card is its own gate, in the order below. WinAirDrop has not re-measured any of them. Status is the upstream report at the commits in [docs/UPSTREAM.md](docs/UPSTREAM.md).
 
-| Card | PCI IDs | Upstream report | Mode we will implement first |
-|---|---|---|---|
-| Intel Wi-Fi 6 AX201 | `8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0` | nekodrop author, two-way AirDrop | On demand |
-| Intel Wi-Fi 6 AX200 | `8086:2723` | nekodrop user reports | On demand |
-| Intel Wi-Fi 6E AX210 | `8086:2725` | nekodrop user reports | On demand |
-| Intel Wi-Fi 6E AX211 | `8086:7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` | nekodrop user reports | On demand |
-| Realtek RTL8852CE | `10EC:C852` | winawdl author (one PC); nekodrop community report of about 24.5 MB/s | On demand. This backend has no station MAC |
-| MediaTek MT7902 | `14C3:7902` | nekodrop author, two-way AirDrop | On demand |
-| MediaTek MT7925 | `14C3:7925` | nekodrop, tested with an iPad | On demand |
-| MediaTek MT7922 / AMD RZ616 | `14C3:7922` `0616` | nekodrop, on-demand two-way reported | After the MT7902 path, not first |
+Gate 2 is Intel AX201, the card nekodrop's author tested both ways. Protocol gates 3–6 (mDNS, receive, send, harden) run on that card against an iPhone on iOS 27.2.1. If the first test PC has a different row, that row's gate runs first and AX201 keeps its own later gate. Gates 7–13 reuse the same on-demand checklist, then one receive and one send.
+
+| Gate | Card | PCI IDs | Upstream report | Backend |
+|---|---|---|---|---|
+| 2 | Intel Wi-Fi 6 AX201 | `8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0` | nekodrop author, two-way | `iwxradio` |
+| 7 | Intel Wi-Fi 6 AX200 | `8086:2723` | nekodrop user reports | `iwxradio` |
+| 8 | Intel Wi-Fi 6E AX210 | `8086:2725` | nekodrop user reports | `iwxradio` |
+| 9 | Intel Wi-Fi 6E AX211 | `8086:7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` | nekodrop user reports | `iwxradio` |
+| 10 | Realtek RTL8852CE | `10EC:C852` | winawdl author; nekodrop community report of about 24.5 MB/s | devourer. No station MAC |
+| 11 | MediaTek MT7902 | `14C3:7902` | nekodrop author, two-way | `mtradio` |
+| 12 | MediaTek MT7925 | `14C3:7925` | nekodrop, tested with an iPad | `mtradio` |
+| 13 | MediaTek MT7922 / AMD RZ616 | `14C3:7922` `0616` | nekodrop, on-demand two-way reported | `mtkradio` |
+
+A card is supported in WinAirDrop only after its gate passes. None have started.
+
+Later gates, not numbered until a backend is in the tree: Intel AX203 and 9560/9462 on the AX201-class IDs (nekodrop: built-in, untested), Intel BE200 (experimental upstream), Realtek RTL8852BE / RTL8851BE (planned upstream, not done), MediaTek MT7921 / RZ608 (experimental, untested on hardware). Qualcomm (WCN6855, WCN7850) and Broadcom built-in cards have no user-mode AWDL path in the projects we reviewed. They stay out. Intel Wireless-AC 9260 and the older `iwm` 9560 IDs (`9DF0`, `A370`) stay out.
 
 Known limits, carried over from those reports:
 
-- Qualcomm (WCN6855, WCN7850) and Broadcom built-in cards have no user-mode AWDL path in any project we reviewed. They are out of scope.
-- Intel Wireless-AC 9260 and the older `iwm` 9560 device IDs (`9DF0`, `A370`) are unsupported. nekodrop marks 9560/9462 on the AX201-class IDs as built-in but untested.
-- Intel BE200 is experimental upstream. RTL8852BE / RTL8851BE are planned upstream and not done. We do not target them in the first radio gate.
-- MediaTek concurrent mode, where it exists, is 5 GHz only. We are not implementing concurrent mode in the first radio gate.
-- On demand, the built-in card leaves the inbox driver for the duration. The restore check is part of Gate 2: after exit, the inbox driver is bound again and the adapter is back.
-- A USB Wi-Fi dongle (WirDrop's ipTIME BE6500UA or Archer T3U Nano, driven by WinUSB) is a different radio. It is not the primary design. We may read WirDrop's MIT Apple ID flow later, for Contacts Only only.
+- MediaTek concurrent mode, where it exists, is 5 GHz only. Card gates are on-demand. Concurrent mode is a later gate of its own.
+- On demand, the built-in card leaves the inbox driver for the duration. Every card gate checks that the inbox driver is bound again on exit.
+- A USB Wi-Fi dongle (WirDrop's ipTIME BE6500UA or Archer T3U Nano, driven by WinUSB) is a different radio. The built-in card is the target. WirDrop's MIT Apple ID flow is a Contacts Only reference, later.
 
 Firmware for Intel and MediaTek is not open source. A later gate may ship a blob beside its own license and a hash. Firmware is not covered by the GPL grant in this repository.
 
@@ -100,11 +111,11 @@ Later gates build and test on the Windows PC. There is no GitHub Actions workflo
 
 Tools a later gate will need, installed locally, and only once that gate's code exists:
 
+- The .NET 8 SDK, for BLE, the AirDrop engine, the service, and the UI. Tests are `dotnet test` on the machine. No GitHub Actions.
 - Visual Studio 2022 Build Tools with the C++ workload, CMake, and the Windows SDK, for the UMDF proxy and the radio.
 - The WDK as the NuGet package those projects already use. A full WDK install is not required for the UMDF proxy.
-- Python 3.10 or newer, for the AirDrop engine and its loopback tests.
-- Bluetooth enabled, for the BLE gates.
-- One supported Wi-Fi card, for Gate 2 onward.
+- Bluetooth enabled, for the BLE gate. The test phone is an iPhone on iOS 27.2.1.
+- The card named by the card gate under test.
 
 ## Non-goals
 
@@ -130,7 +141,7 @@ That is the license of the radio code the built-in-card path needs:
 
 GPL-3.0-or-later code (OWL, OpenDrop) cannot be linked into a GPL-2.0-only program. OWL stays a separate process. OpenDrop is a protocol reference and is not copied. MIT code we do copy (the UMDF proxy, `radio_link.h`, the winawdl AirDrop engine) keeps its MIT notice; the combined work we distribute is still GPL-2.0-only.
 
-This is a project decision from the SPDX headers and license files reviewed on 30 November 2026. It is not a legal opinion.
+Jun confirmed GPL-2.0-only on 2026-12-01. The choice comes from the SPDX headers and license files reviewed on 30 November 2026. It is not a legal opinion.
 
 ## Credits
 
@@ -166,4 +177,4 @@ docs/UPSTREAM.md     what we plan to take, what we drop, and why
 docs/GATES.md        ordered gates and the device checklists
 ```
 
-No source tree in this gate. Gate 1 is a BLE watcher and does not need the radio, the UMDF proxy, or a C#/C++ skeleton. Adding that skeleton now would freeze a layout before any device test.
+No source tree in this gate. Gate 1 is a .NET 8 console tool for BLE only. The radio, the UMDF proxy, and the service UI come with the gates that need them.

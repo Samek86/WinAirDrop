@@ -1,10 +1,12 @@
 # Gates
 
-Ordered work after Gate 0. Each gate is one small change, tested on Jun's Windows PC and a stock iPhone or iPad before the next gate starts. A gate passes only when every box in its checklist is true and the notes are written down (iOS version, Windows build, and, from Gate 2 on, the Wi-Fi PCI ID).
+Ordered work after Gate 0. Each gate is one small change, tested on Jun's Windows PC and an iPhone on iOS 27.2.1 before the next gate starts. A gate passes only when every box in its checklist is true and the notes are written down (Windows build, iOS version, and, from Gate 2 on, the Wi-Fi PCI ID).
+
+Decisions from 2026-12-01: the license stays GPL-2.0-only. BLE, mDNS, HTTPS, the transfer, the service, and the UI are C# on .NET 8. The radio stays C/C++ behind the MIT `radio_link.h` pipe. Python is not shipped. Built-in Intel, MediaTek, and Realtek cards are in scope, one card per gate.
 
 Nothing here is automated in GitHub. There is no Actions workflow. Logs stay on the PC.
 
-Everyone-mode AirDrop is the target through Gate 6. Contacts Only is not part of these gates.
+Everyone-mode AirDrop is the target through Gate 6. Contacts Only is not part of these gates. The test phone is iOS 27.2.1.
 
 ## Gate 0 — Scope and license
 
@@ -14,25 +16,34 @@ Pass: a reviewer can point at the license (GPL-2.0-only), the list of nekodrop m
 
 ## Gate 1 — BLE advertisement
 
-Windows Bluetooth LE only. The Wi-Fi driver is not touched. The iPhone is not expected to list the PC. Windfall's iOS 26 capture and nekodrop's beacon script agree on the shape: Apple company ID `0x004C`, type `0x05`, 18-byte payload. The advertisement wakes AWDL. It does not carry the file, and it does not name a different network.
+Windows Bluetooth LE only, in the .NET 8 console tool. The Wi-Fi driver is not touched. The tool opens no TCP socket. The iPhone is not expected to list the PC.
+
+Apple manufacturer data (company ID `0x004C`) is a sequence of records: `type`, `length`, `value`. AirDrop is type `0x05` and the measured value length is `0x12` (18). The value has no channel, address, or other transport. It wakes AWDL.
+
+What iOS 27 may change, from Windfall's notes at `61922d5c876a`:
+
+- The 18-byte value and version byte at offset 8 were measured on iOS 26.6. That capture has version `0x03` and a 4-byte prefix. winawdl's advertiser still sends version `0x01` and eight zero prefix bytes. Both are the same record type.
+- iOS 27.0 and 27.0.1 were used for transfer tests. Those notes do not record a new beacon layout. iOS 27.2.1, the test phone, has no beacon capture yet. Gate 1 logs the version byte and the 18 value bytes so a change is visible.
+- On iOS 27.0 the `/Ask` preview grew to about 127–215 KB, from about 30–70 KB on iOS 26.6. That matters at Gate 4, not here.
+- A report that iOS 27 makes AirDrop much faster was not reproduced on Windfall's monitor-mode AX211. Card gates measure speed on our radios. We do not assume that number.
 
 ### Checklist
 
-- [ ] Record Windows version (`winver`), the Bluetooth adapter name from Device Manager, and the iPhone model and iOS version.
+- [ ] Record Windows version (`winver`), the Bluetooth adapter name from Device Manager, and confirm the phone is iOS 27.2.1.
 - [ ] Bluetooth is on. The PC and the phone are a few meters apart.
-- [ ] Start the watcher before opening the phone's sheet. It logs BLE manufacturer advertisements and nothing else.
+- [ ] Start the watcher before opening the phone's sheet.
 - [ ] On the iPhone: Share, AirDrop, **Everyone for 10 Minutes**.
-- [ ] Within 30 seconds the log shows at least one advertisement with company ID `0x004C`, first payload byte `0x05`, and payload length 18.
-- [ ] Close the AirDrop sheet. Within 30 seconds that advertisement stops, or its payload changes, and the log says so.
-- [ ] Start the PC advertiser. The log shows the PC transmitting company ID `0x004C`, type `0x05`, length 18. Stop it. The transmission stops.
-- [ ] While both programs run, Resource Monitor or `Get-NetTCPConnection` shows no TCP connection owned by them. Wi-Fi still uses the inbox driver (`Get-NetAdapter` before and after).
-- [ ] Write the log excerpt and the three version strings into the gate's notes.
+- [ ] Within 30 seconds the log shows a received record with company ID `0x004C`, type `05`, and declared length 18, plus a timestamp and RSSI. Write down the version byte.
+- [ ] Close the AirDrop sheet. Within 30 seconds those type `05` lines stop, or the version, prefix, or hash bytes change. The log says which.
+- [ ] Start the PC advertiser. The log shows it transmitting company `004C`, type `05`, length 18. A second observer (nRF Connect on the iPhone, or another BLE scanner) sees manufacturer data for company `0x004C` beginning `05 12`. Stop the advertiser. The transmission stops.
+- [ ] Resource Monitor or `Get-NetTCPConnection` shows no TCP connection owned by the tool. `Get-NetAdapter` is unchanged. The inbox Wi-Fi driver is still bound.
+- [ ] `dotnet test` for the payload parse and build passed on the machine that built the tool. Paste the version byte from the phone into the gate notes.
 
-Fail the gate if the only matching advertisements are ones the tool itself just transmitted, or if identifying the phone's advertisement requires joining a Wi-Fi network.
+Fail the gate if the only type `05` lines are the tool's own advertisement, or if seeing the phone requires joining a Wi-Fi network.
 
-## Gate 2 — AWDL on one supported card
+## Gate 2 — AWDL on Intel AX201
 
-One card from the table in the README, whichever is in Jun's PC. On demand: take the card, bring up `awdl0`, see the phone as an AWDL peer, give the card back.
+First card gate. PCI IDs `8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0`. If the test PC is a later row in the README matrix, run that card's gate with this same checklist first, and keep AX201 as its own gate. On demand: take the card, bring up `awdl0`, see the phone as an AWDL peer, give the card back.
 
 The radio process is GPL-2.0-only. `awdld` is a separate GPL-3.0-or-later process. They talk over the MIT pipe header.
 
@@ -48,6 +59,22 @@ The radio process is GPL-2.0-only. `awdld` is a separate GPL-3.0-or-later proces
 - [ ] If the card does not come back, stop and fix restore before any later gate. Do not leave the machine on the proxy driver.
 
 Pass does not include a file transfer, and it does not include the PC appearing in the phone's sheet.
+
+## Card gates 7–13
+
+Each gate is one card, after Gates 3–6 have passed on the first card. The pass criterion is the Gate 2 checklist on that PCI ID, then one photo received and one JPEG sent, on iOS 27.2.1.
+
+| Gate | Card | PCI IDs |
+|---|---|---|
+| 7 | Intel AX200 | `8086:2723` |
+| 8 | Intel AX210 | `8086:2725` |
+| 9 | Intel AX211 | `8086:7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` |
+| 10 | Realtek RTL8852CE | `10EC:C852` |
+| 11 | MediaTek MT7902 | `14C3:7902` |
+| 12 | MediaTek MT7925 | `14C3:7925` |
+| 13 | MediaTek MT7922 / AMD RZ616 | `14C3:7922` `0616` |
+
+Intel AX203, 9560/9462, BE200, Realtek RTL8852BE / RTL8851BE, and MediaTek MT7921 get a gate each when their backend is in the tree. Qualcomm and Broadcom stay out.
 
 ## Gate 3 — mDNS on awdl0
 
