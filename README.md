@@ -71,11 +71,12 @@ The radio stays C and C++ under GPL-2.0-only, in its own process. The C# service
 
 The goal is every built-in Intel, MediaTek, and Realtek card that already has a user-mode AWDL backend upstream. Each card is its own gate, in the order below. WinAirDrop has not re-measured any of them. Status is the upstream report at the commits in [docs/UPSTREAM.md](docs/UPSTREAM.md).
 
-Gate 2 is Intel AX201, the card nekodrop's author tested both ways. Protocol gates 3–6 (mDNS, receive, send, harden) run on that card against an iPhone on iOS 27.2.1. If the first test PC has a different row, that row's gate runs first and AX201 keeps its own later gate. Gates 7–13 reuse the same on-demand checklist, then one receive and one send.
+Gate 2 on the test PC (DESKTOP-CCHBDMT) is the TP-Link USB adapter `USB\VID_2357&PID_012E`. The installed Realtek driver names it U2_RTL8812bu (RTL8812BU). The internal Qualcomm QCA9377 on that PC is broken and stays out. Built-in AX201 is still the first built-in card we would bring up, renumbered to gate 14 so gates 7–13 do not move. Protocol gates 3–6 run on whichever radio passes Gate 2.
 
-| Gate | Card | PCI IDs | Upstream report | Backend |
+| Gate | Card | ID | Upstream report | Backend |
 |---|---|---|---|---|
-| 2 | Intel Wi-Fi 6 AX201 | `8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0` | nekodrop author, two-way | `iwxradio` |
+| 2 | TP-Link USB, RTL8812BU | `USB\VID_2357&PID_012E` | Not run by us. OpenIPC devourer (`bb801c340697`, GPL-2.0) lists RTL8812BU as an unbenchmarked 1T1R cut of RTL8822B and drives it in user mode over libusb, including on Windows. The measured sibling is RTL8822BU (Archer T3U, `2357:012d`) on channels 6, 36, and 149. Verdict: risky. See [docs/GATES.md](docs/GATES.md) | devourer Jaguar2, not written yet |
+| 14 | Intel Wi-Fi 6 AX201 | `8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0` | nekodrop author, two-way | `iwxradio` |
 | 7 | Intel Wi-Fi 6 AX200 | `8086:2723` | nekodrop user reports | `iwxradio` |
 | 8 | Intel Wi-Fi 6E AX210 | `8086:2725` | nekodrop user reports | `iwxradio` |
 | 9 | Intel Wi-Fi 6E AX211 | `8086:7AF0` `7A70` `51F0` `51F1` `54F0` `7F70` | nekodrop user reports | `iwxradio` |
@@ -91,8 +92,9 @@ Later gates, not numbered until a backend is in the tree: Intel AX203 and 9560/9
 Known limits, carried over from those reports:
 
 - MediaTek concurrent mode, where it exists, is 5 GHz only. Card gates are on-demand. Concurrent mode is a later gate of its own.
-- On demand, the built-in card leaves the inbox driver for the duration. Every card gate checks that the inbox driver is bound again on exit.
-- A USB Wi-Fi dongle (WirDrop's ipTIME BE6500UA or Archer T3U Nano, driven by WinUSB) is a different radio. The built-in card is the target. WirDrop's MIT Apple ID flow is a Contacts Only reference, later.
+- On demand, the radio in use leaves its inbox driver for the duration. Every card gate checks that the original driver is bound again on exit.
+- On DESKTOP-CCHBDMT the TP-Link is the only working Wi-Fi. While Gate 2 owns it, that PC has no Wi-Fi internet. A second USB adapter is the way to keep internet up during AirDrop. See the Gate 2 note in [docs/GATES.md](docs/GATES.md).
+- WirDrop's MIT Apple ID flow remains a Contacts Only reference, later. Its USB radios (ipTIME BE6500UA, Archer T3U Nano) are a different stack.
 
 Firmware for Intel and MediaTek is not open source. A later gate may ship a blob beside its own license and a hash. Firmware is not covered by the GPL grant in this repository.
 

@@ -76,30 +76,62 @@ DESKTOP-CCHBDMT, Windows 10 19045, Bluetooth Qualcomm Atheros QCA9377, .NET SDK 
 - Picker closed: last `rx` 17:42:26Z. `airdrop_records` stayed 127 for 40 seconds after that.
 - The iPhone showed no share targets. Expected until an AWDL gate.
 
-## Gate 2 — AWDL on the test PC's card
+## Gate 2 — RTL8812BU USB on DESKTOP-CCHBDMT
 
-Not started. The Wi-Fi adapter in DESKTOP-CCHBDMT is unknown. Do not write radio code until Jun reports the adapter name and PCI ID (`VEN_` / `DEV_` from Device Manager).
+Feasibility only. No radio code in this change.
 
-Proposed scope once that ID is known: on-demand AWDL for that card only, against the same iPhone 14 Pro on iOS 27.2.1, with the share-sheet AirDrop picker open. If the ID is a row in the README matrix, that row is the first card gate. AX201 (`8086:02F0` `06F0` `34F0` `3DF0` `4DF0` `43F0` `A0F0`) stays a later gate when the PC is a different row. If the ID is not in the matrix, stop.
+The only working Wi-Fi on the test PC is a TP-Link USB adapter, `USB\VID_2357&PID_012E`. Windows binds `netrtwlanu.inf` / `rtwlanu.sys` 1030.52.1216.2025 (01/09/2026) and names the device U2_RTL8812bu (RTL8812BU, 802.11ac). The internal Qualcomm Atheros QCA9377 is broken. Do not touch it.
 
-The radio process is GPL-2.0-only. `awdld` is a separate GPL-3.0-or-later process. They talk over the MIT pipe header. Pass is an AWDL peer on `awdl0` and the inbox driver restored. No file transfer, and the phone is not expected to list the PC.
+**Verdict: risky.** OpenIPC devourer at `bb801c340697` is GPL-2.0 and already talks to this generation from user mode with libusb on Windows. Its README lists RTL8812BU as a 1T1R cut of the RTL8822B die that uses the RTL8822BU code (`src/jaguar2/`, chip-id `0x0a`). The factory selects that code from the chip-id, so PID `012E` does not have to be in a table if the chip reads as `0x0a`. The measured sibling is the Archer T3U, RTL8822BU, `2357:012d`, with on-air TX figures on channel 6 and channel 149. RTL8812BU itself is marked not benchmarked. Nobody has published an AWDL capture on `2357:012E`. Linux `rtw88` and `88x2bu` can do monitor mode in the kernel; they are not a Windows user-mode driver. kismet `userspace-wifi` ports `rtw88` onto libusb for Linux and macOS, not Windows, and its repo license is unset.
+
+Gate 2 does not bring up `awdl0` and does not transfer a file. The iPhone is not expected to list the PC.
+
+### Internet while AirDrop is running
+
+(a) **One adapter, the first version.** Taking `2357:012E` off `rtwlanu.sys` drops Wi-Fi internet for the whole time the tool holds it. Give-back to the Realtek driver is what restores internet. That is the expected behaviour of the first version. The adapter has been seen Disconnected; a live association drops the same way. If the test needs a network, plug in Ethernet or phone USB tethering before the driver swap. The QCA9377 is not a backup.
+
+(b) **Station and AWDL on this one chip.** Not the first version, and not something to wait on. The 8812BU has one radio. An access point sits on one channel; AWDL moves among channels 6, 44, and 149. devourer documents a fast retune of about 2.5 ms on the 8822BU sibling, which is in range of an AWDL slot, but it does not associate to an AP, hold WPA keys, and follow an AWDL schedule at the same time. Building that is a new scheduler plus a station stack, on a chip with no published measurement. Revisit only after raw receive works, and only if a second adapter is unacceptable.
+
+(c) **Two adapters.** This is the honest daily-use answer. Leave the TP-Link on the Realtek driver for internet. Put WinUSB on a second stick and use only that stick for AirDrop. Buy a chip devourer has already measured, not another unbenchmarked 8812BU:
+
+- TP-Link Archer T3U, RTL8822BU, USB `2357:012d`. Same Jaguar2 code as the 8812BU. Measured on channel 6 and channel 149.
+- A generic RTL8812AU stick, USB `0bda:8812`. Older 2T2R part, also measured in devourer, often cheaper used.
+
+**Recommendation.** Ship the first AirDrop as (a): this PC has only one working radio, so internet drops during AirDrop and returns on give-back. For daily use where the network must stay up, buy the Archer T3U (or an `0bda:8812`) and use (c). Do not build (b) in Gate 2.
 
 ### Checklist
 
-- [ ] Record the PCI vendor and device ID (`VEN_xxxx&DEV_xxxx` in Device Manager) and confirm it is one row of the README table. Stop if it is not.
-- [ ] Record `Get-NetAdapter` and the bound driver name before the run.
-- [ ] If this card is the PC's only path to the network, plug in Ethernet or accept that the network is down until restore. Write down which.
-- [ ] Start the proxy and the radio. Firmware loads. The log shows a listener on channel 6, 44, or 149.
-- [ ] `awdld` creates `awdl0` with a link-local IPv6 address. `Get-NetIPAddress -InterfaceAlias awdl0` shows it.
-- [ ] Set AirDrop to Everyone for 10 Minutes, then open the share sheet and leave the AirDrop picker on screen. Control Center alone does not send the beacon. The log shows an AWDL peer while the picker is open, and drops it after the picker has been closed for about a minute.
-- [ ] Exit the program. The inbox driver is bound to the card again. `Get-NetAdapter` matches the "before" notes, aside from a new DHCP lease if the link bounced. Wi-Fi reconnects, or the documented restore command brings it back. Run this stop/start twice.
-- [ ] If the card does not come back, stop and fix restore before any later gate. Do not leave the machine on the proxy driver.
+Record, before any swap, from an elevated PowerShell:
 
-Pass does not include a file transfer, and it does not include the PC appearing in the phone's sheet.
+```
+Get-PnpDevice | Where-Object InstanceId -like 'USB\VID_2357&PID_012E*' | Format-List
+Get-NetAdapter | Format-Table Name, Status, InterfaceDescription, DriverFileName
+pnputil /enum-drivers
+```
+
+Write down the Published Name whose Original Name is `netrtwlanu.inf`. That file is the restore.
+
+- [ ] Ethernet or phone USB tethering is up if the PC must stay online. Otherwise accept that Wi-Fi is gone until restore. The adapter may already show Disconnected.
+- [ ] Install WinUSB for `2357:012E` only. Zadig: Options → List All Devices, select the device whose USB ID is `2357 012E`, target driver WinUSB, Install. The Realtek Wi-Fi entry leaves `Get-NetAdapter`. `Get-PnpDevice` shows WinUSB. The QCA9377 is untouched.
+- [ ] The tool opens the device with libusb, prints chip-id `0x0a`, and receives raw 802.11 frames on channel 6, then 44 or 149. If the chip-id is not `0x0a`, stop and restore. Do not keep going on the wrong die.
+- [ ] On the iPhone 14 Pro (iOS 27.2.1), set AirDrop to Everyone for 10 Minutes and leave the share-sheet AirDrop picker open. The log shows at least one received frame classified as an AWDL action frame, with channel and RSSI. Control Center alone must still show no such frame.
+- [ ] Dismiss the picker. New AWDL action lines stop.
+- [ ] Exit the tool so it releases the USB device.
+- [ ] Put `rtwlanu.sys` back. Device Manager → the WinUSB device → Update driver → Browse → pick the saved `netrtwlanu.inf`. Or, elevated:
+
+```
+pnputil /delete-driver oem<WinUSB>.inf /uninstall /force
+pnputil /add-driver <saved path>\netrtwlanu.inf /install
+pnputil /scan-devices
+```
+
+- [ ] `Get-NetAdapter` shows the TP-Link again, driver file `rtwlanu.sys`. It returns to Disconnected, or it reconnects if a profile was active. Run swap and restore twice before any longer test. A failed restore stops the gate.
+
+Pass is that receive line plus two clean give-backs. No file transfer. No `awdl0`.
 
 ## Card gates 7–13
 
-Each gate is one card, after Gates 3–6 have passed on the first card. The pass criterion is the Gate 2 checklist on that PCI ID, then one photo received and one JPEG sent, on iOS 27.2.1.
+These are built-in cards, after Gates 3–6 have passed on the radio that got through Gate 2. Gate 14 (Intel AX201) is the same kind of gate. The pass criterion is on-demand AWDL on that PCI ID: `awdl0` comes up, an AWDL peer appears while the iPhone's share-sheet AirDrop picker is open, the inbox driver is restored, then one photo is received and one JPEG is sent, on iOS 27.2.1. The USB WinUSB steps in Gate 2 do not apply here.
 
 | Gate | Card | PCI IDs |
 |---|---|---|
